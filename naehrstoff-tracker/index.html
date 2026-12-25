@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="de"><head><meta charset="utf-8">
+<title>Nährstoff-Tracker</title>
+<meta name="claude:search" content="Ernährungstagebuch mit Barcode-Scanner. Man scannt Lebensmittel mit der Kamera, per Foto oder sucht nach Namen, gibt die Menge ein und sieht Kalorien, Eiweiß, Fett, Kohlenhydrate, Vitamine und Mineralstoffe des Tages. Gelbe Seite mit einem Teller, der sich füllt, dazu Mahlzeiten, Wochenübersicht und eigene Ziele. Ähnlich wie YAZIO, MyFitnessPal oder Cronometer.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;600;800&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffd23f,#2b1d0e);--card:light-dark(#fffdf6,#3d2a16);--ink:light-dark(#2b1a10,#fff1d6);--soft:light-dark(#6b5443,#d6bd9c);--line:light-dark(#eadfca,#5c4329);--track:light-dark(#efe4cf,#553d24);--field:light-dark(#fff,#24170a);
+--acc:light-dark(#c8321f,#ff8a6b);--onacc:light-dark(#fff,#2b1a10);--p:light-dark(#c8321f,#ff8a6b);--c:light-dark(#b87400,#ffc64d);--f:light-dark(#4c7a34,#a5cf7e)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Outfit,system-ui,sans-serif;overflow-x:clip}
+main{max-width:1120px;margin:auto;padding:16px max(16px,3vw) 40px;display:grid;gap:18px;grid-template-columns:minmax(0,1fr)}
+.col{display:contents}#lg{order:1}main>section{order:2}#wk{order:3}#gs{order:4}footer{order:5}
+h1{font-size:32px;line-height:1.05;font-weight:800;margin:0;letter-spacing:-.02em}
+h2{font-size:22px;line-height:1.2;font-weight:800;margin:0}p{margin:0}
+button,.btn{font:600 16px Outfit,system-ui,sans-serif;min-height:46px;padding:9px 16px;border-radius:12px;border:2px solid var(--ink);background:transparent;color:var(--ink);cursor:pointer;display:inline-flex;align-items:center;justify-content:center;text-align:center;position:relative}
+.main{background:var(--acc);border-color:var(--acc);color:var(--onacc)}
+.btn input{position:absolute;inset:0;opacity:0;width:100%;height:100%;cursor:pointer;font-size:16px}
+:focus-visible,.btn:focus-within{outline:3px solid var(--ink);outline-offset:2px}
+button:disabled{opacity:.5;cursor:default}[hidden]{display:none!important}
+input:not([type=file]),select{width:100%;font:16px/1.4 Outfit,system-ui,sans-serif;color:var(--ink);background:var(--field);border:2px solid var(--ink);border-radius:12px;padding:9px 12px;min-height:46px}
+label.t{font-weight:600;display:block;font-size:15px}
+.card{background:var(--card);border-radius:20px;padding:20px}
+.soft{color:var(--soft);font-size:15px}
+.row{display:flex;flex-wrap:wrap;gap:10px}.row>*{flex:1 1 140px}
+header{display:flex;flex-wrap:wrap;gap:12px;justify-content:space-between;align-items:center}
+#days{display:flex;gap:6px;align-items:center}#days button{min-width:46px}#day{min-width:150px!important}
+#plate{display:block;width:100%;max-width:400px;margin:auto;height:auto}
+#plate text{text-anchor:middle;fill:#2b1a10;font-family:Outfit,system-ui,sans-serif}
+.mac{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin-top:8px}
+.mac b{display:block;font-size:22px;line-height:1.2}.bar{height:8px;border-radius:4px;background:var(--track);overflow:hidden;margin-top:5px}.bar i{display:block;height:100%;border-radius:4px;background:var(--k,var(--ink))}
+#sub{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-top:16px;font-size:14px}#sub b{display:block;font-size:16px}
+#view{position:relative;aspect-ratio:4/3;background:#2b1a10;border-radius:16px;overflow:hidden;margin-bottom:12px}
+video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+#frame{position:absolute;inset:27% 9%;border:3px solid #fff;border-radius:16px;box-shadow:0 0 0 999px #2b1a1077}
+#live{position:absolute;right:12px;top:12px;display:flex;gap:8px}#live button{background:#2b1a10;color:#fff;border-color:#fff}
+#msg{font-weight:600;margin:10px 0;min-height:24px}
+.list{list-style:none;margin:6px 0 0;padding:0}.list li{border-top:1px solid var(--line);display:flex;align-items:stretch}
+.list li>button:first-child{flex:1;border:0;border-radius:0;padding:10px 0;justify-content:space-between;gap:12px;text-align:left;font-weight:400}
+.list span{overflow-wrap:anywhere}.list small{display:block;color:var(--soft);font-size:14px}.list b{white-space:nowrap}
+.del{border:0;min-width:44px;padding:0;margin-left:6px;color:var(--soft);font-size:24px}
+#res{max-height:420px;overflow-y:auto}
+.meal{display:flex;justify-content:space-between;align-items:baseline;gap:10px;margin-top:18px;font-weight:600;font-size:18px}.meal:first-of-type{margin-top:10px}
+#mic details{border-top:1px solid var(--line)}#mic summary{cursor:pointer;list-style:none;padding:10px 0;min-height:44px}#mic summary::-webkit-details-marker{display:none}
+#mic summary div:first-child{display:flex;justify-content:space-between;gap:10px}#mic details p{padding-bottom:10px}
+#mic{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));column-gap:28px;margin-top:10px}
+#week{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px;margin-top:14px}
+#week button{border:0;padding:0;display:grid;grid-template-rows:110px auto;font-size:14px;gap:4px;border-radius:8px;justify-items:stretch;align-content:start;justify-content:stretch;grid-template-columns:minmax(0,1fr)}
+#week i{display:flex;align-items:flex-end;height:110px;background:var(--track);border-radius:8px;overflow:hidden;width:100%}#week i::after{content:"";display:block;width:100%;height:var(--h);background:var(--c)}
+#week [aria-pressed=true]{font-weight:800}#week [aria-pressed=true] i::after{background:var(--acc)}#week small{display:block;font-weight:400;font-size:13px}
+summary{cursor:pointer;font-weight:600}#goals{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:12px;margin:14px 0}
+dialog{border:0;border-radius:20px;background:var(--card);color:var(--ink);padding:20px;width:min(520px,calc(100vw - 24px));max-height:calc(100dvh - 24px);overflow-y:auto}dialog::backdrop{background:#1a0f06aa}
+dialog form{display:grid;gap:14px}#chips{display:flex;flex-wrap:wrap;gap:8px}#chips button{min-height:44px;border-width:1px;font-size:15px;padding:6px 12px}
+#prev{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;background:var(--bg);border-radius:14px;padding:12px;font-size:14px}#prev b{display:block;font-size:19px}
+#vals{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:10px}
+#toast{position:fixed;left:50%;translate:-50%;bottom:16px;background:var(--ink);color:var(--bg);border-radius:14px;padding:8px 8px 8px 18px;display:flex;gap:12px;align-items:center;max-width:calc(100vw - 24px);z-index:5}#toast button{color:inherit;border-color:currentColor;min-height:44px}
+footer{font-size:14px;max-width:80ch}a{color:inherit}
+@media(min-width:820px){main{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.col{display:grid;gap:18px;align-content:start;grid-template-columns:minmax(0,1fr)}header,footer{grid-column:1/-1}}
+</style></head><body><main>
+<header><h1>Nährstoff-Tracker</h1><div id="days"><button id="prevd" aria-label="Tag zurück">‹</button><button id="day">Heute</button><button id="nextd" aria-label="Tag vor">›</button></div></header>
+<div class="col">
+<section aria-label="Tagesübersicht"><svg id="plate" viewBox="0 0 340 236" role="img" aria-label="Teller"></svg></section>
+<section class="card"><div class="mac" id="mac"></div><div id="sub"></div></section>
+<section class="card" id="lg"><h2 id="logt">Gegessen</h2><p class="soft" id="state" role="status">Tagebuch wird geladen …</p><div id="log"></div></section>
+</div>
+<div class="col">
+<section class="card" id="add">
+<div id="view" hidden><video id="vid" playsinline muted></video><div id="frame"></div><div id="live"><button id="torch" hidden>Licht</button><button id="stop">Stopp</button></div></div>
+<div class="row"><button id="start" class="main">Barcode scannen</button><label class="btn">Barcode fotografieren<input id="shot" type="file" accept="image/*" capture="environment" aria-label="Barcode fotografieren"></label></div>
+<p id="msg" role="status"></p>
+<label class="t" for="q">Oder suchen</label><input id="q" type="search" autocomplete="off" placeholder="Banane, Skyr, 4000417025005 …">
+<ul class="list" id="res"></ul>
+<button id="own" style="width:100%;margin-top:12px">Eigenes Lebensmittel anlegen</button>
+</section>
+<section class="card" id="wk"><h2>Woche</h2><p class="soft" id="avg"></p><div id="week"></div></section>
+</div>
+<section class="card" style="grid-column:1/-1"><h2>Vitamine und Mineralstoffe</h2><p class="soft" id="cover"></p><div id="mic"></div></section>
+<section class="card" id="gs" style="grid-column:1/-1"><details id="gd"><summary>Eigene Ziele einstellen</summary><p class="soft" style="margin-top:8px">Voreingestellt sind die EU-Referenzwerte für Erwachsene, wie sie auch auf Packungen stehen, und 30 g Ballaststoffe. Dein Bedarf kann abweichen, etwa in Schwangerschaft oder Stillzeit, bei Krankheit oder viel Sport.</p><div id="goals"></div><button id="greset">Auf Standard zurücksetzen</button></details></section>
+<footer>Verpackte Produkte: <a href="https://world.openfoodfacts.org">Open Food Facts</a>, Lizenz <a href="https://opendatacommons.org/licenses/odbl/1-0/">ODbL</a>, Stand 25.12.2026. Freiwillige tragen diese Daten ein, sie können fehlen oder falsch sein. Es zählt die Packung. Grundlebensmittel: Max Rubner-Institut (2025), <a href="https://blsdb.de">Bundeslebensmittelschlüssel (BLS)</a> 4.0, <a href="https://doi.org/10.25826/Data20251217-134202-0">DOI</a>, Lizenz <a href="https://creativecommons.org/licenses/by/4.0/deed.de">CC BY 4.0</a>, Auswahl und gerundet. Die App ersetzt keine medizinische oder Ernährungsberatung.</footer>
+</main>
+<dialog id="dlg" aria-labelledby="dn"><form id="f" novalidate>
+<div><h2 id="dn"></h2><p class="soft" id="db"></p></div>
+<div id="man" hidden><div style="display:grid;gap:12px"><label class="btn" id="readbtn" hidden>Nährwerttabelle fotografieren<input id="read" type="file" accept="image/*" aria-label="Nährwerttabelle fotografieren"></label><p class="soft" id="mh" role="status"></p>
+<div><label class="t" for="mn">Name</label><input id="mn" autocomplete="off"></div><p class="t">Nährwerte pro 100 g oder 100 ml</p><div id="vals"></div></div></div>
+<div><label class="t" for="g" id="gl">Menge in g</label><input id="g" inputmode="decimal" autocomplete="off"></div>
+<div id="chips"></div>
+<div><label class="t" for="m">Mahlzeit</label><select id="m"></select></div>
+<div id="prev"></div><p class="soft" id="warn" role="status"></p>
+<div class="row"><button type="button" id="cancel">Abbrechen</button><button class="main" id="save">Eintragen</button></div><button type="button" id="edit">Nährwerte korrigieren</button>
+</form></dialog>
+<div id="toast" role="status" hidden><span></span><button>Rückgängig</button></div>
+<script src="https://cdn.jsdelivr.net/npm/@zxing/library@0.21.3/umd/index.min.js"></script>
+<script src="store.js"></script>
+<script src="scan.js"></script>
+<script src="app.js"></script>
+</body></html>
