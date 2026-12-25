@@ -5,7 +5,7 @@ const $ = i => document.getElementById(i), esc = s => String(s ?? '').replace(/[
 const N = [['Kalorien', 'kcal', 2000], ['Eiweiß', 'g', 50], ['Fett', 'g', 70], ['Gesättigt', 'g', 20], ['Kohlenhydrate', 'g', 260], ['Zucker', 'g', 90], ['Ballaststoffe', 'g', 30], ['Salz', 'g', 6],
   ['Vitamin A', 'µg', 800], ['Vitamin D', 'µg', 5], ['Vitamin E', 'mg', 12], ['Vitamin K', 'µg', 75], ['Vitamin C', 'mg', 80], ['Vitamin B1', 'mg', 1.1], ['Vitamin B2', 'mg', 1.4], ['Niacin (B3)', 'mg', 16], ['Pantothensäure (B5)', 'mg', 6], ['Vitamin B6', 'mg', 1.4], ['Biotin (B7)', 'µg', 50], ['Folat (B9)', 'µg', 200], ['Vitamin B12', 'µg', 2.5],
   ['Kalium', 'mg', 2000], ['Calcium', 'mg', 800], ['Magnesium', 'mg', 375], ['Phosphor', 'mg', 700], ['Eisen', 'mg', 14], ['Zink', 'mg', 10], ['Jod', 'µg', 150], ['Omega-3', 'g', null]];
-const MEALS = ['Frühstück', 'Mittagessen', 'Abendessen', 'Snacks'], SHARDS = 80, S = Store.state;
+const MEALS = ['Frühstück', 'Mittagessen', 'Abendessen', 'Snacks'], SHARDS = 100, S = Store.state;
 const goal = i => S.goals[i] || N[i][2];
 const fmt = (x, i) => x == null ? '–' : x.toLocaleString('de-DE', {maximumFractionDigits: i === 0 || x >= 100 ? 0 : x >= 10 ? 1 : 2});
 const num = s => { const t = String(s).trim().replace(/\s/g, ''); const x = Number(t.includes(',') ? t.replace(/\./g, '').replace(',', '.') : t); return t && Number.isFinite(x) && x >= 0 ? x : null };
@@ -73,14 +73,15 @@ const cache = {};
 const load = p => cache[p] ??= fetch(`data/${p}.json`).then(r => { if (!r.ok) throw 0; return r.json() }).catch(e => { delete cache[p]; throw e });
 const key = c => c.replace(/^0+/, '');
 const fromRow = r => ({id: r[0], name: r[1] || 'Produkt ohne Namen', brand: r[2], ml: r[3], pack: r[4], serv: r[5], v: [...r[6], ...Array.from({length: 21}, (_, i) => r[7]?.[i + 8] ?? null)], src: 'off'});
-const fromBls = r => ({id: r[0], name: r[1], brand: '', ml: 0, pack: 0, serv: 0, v: r[2], src: 'bls'});
+const BASE = {bls: 'Grundlebensmittel, Durchschnittswerte aus dem BLS', ch: 'Grundlebensmittel, Schweizer Nährwertdatenbank'};
+const fromBase = (r, src) => ({id: r[0], name: r[1], brand: '', ml: 0, pack: 0, serv: 0, v: r[2], src});
 let job = 0;
 async function lookup(code) {
   const my = ++job, k = key(code);
   if (S.foods[k]) { say(''); return sheet({...S.foods[k], id: k}) }
   say('Produkt wird gesucht …');
   try {
-    const r = (await load('p' + Number(k) % SHARDS)).find(r => r[0] === k); if (my !== job) return;
+    const r = (await load('q' + Number(k) % SHARDS)).find(r => r[0] === k); if (my !== job) return;
     if (r) { say(''); return sheet(fromRow(r)) }
     say('Dieses Produkt fehlt in der Datenbank. Leg es an, dann kennt die App es beim nächsten Mal.');
     sheet({id: k, name: '', brand: '', ml: 0, pack: 0, serv: 0, v: N.map(() => null), src: 'own'}, {manual: true});
@@ -95,14 +96,23 @@ let index = null, hits = [];
 const mk = (kind, r, name, brand, i) => { const n = norm(name); return {kind, r, name, brand, n, all: ' ' + n + ' ' + norm(brand || ''), tight: n.replace(/ /g, ''), i} };
 async function getIndex() {
   if (index) return index;
-  const [b, t] = await Promise.all([load('bls'), load('top').catch(() => [])]);
-  return index = [...b.map(r => mk('bls', r, r[1], '', 0)), ...t.map((r, i) => mk('off', r, r[1], r[2], i))];
+  const [b, c, t] = await Promise.all([load('bls'), load('ch').catch(() => []), load('top').catch(() => [])]);
+  return index = [...b.map(r => mk('bls', r, r[1], '', 0)), ...c.map(r => mk('ch', r, r[1], r[3], 0)), ...t.map((r, i) => mk('off', r, r[1], r[2], i))];
+}
+// Seltenere Produkte liegen nach den ersten vier Buchstaben jedes Wortes sortiert in w0..w55 (Zuordnung wie in off.py)
+const words = {};
+async function getMore(q) {
+  const t = q.split(' ').filter(t => t.length > 2).sort((a, b) => b.length - a.length)[0]?.slice(0, 4); if (!t) return [];
+  if (words[t]) return words[t];
+  let n = 0; for (const c of t) n = (n * 31 + c.charCodeAt(0)) % 1000003;
+  const rows = (await load('w' + n % 56)).find(x => x[0] === t)?.[1] || [], top = new Set(index.map(x => x.r[0]));
+  return words[t] = rows.map((r, i) => mk('off', r, r[1], r[2], 12000 + i)).filter(x => !top.has(x.r[0]));
 }
 function rank(x, q, toks) {
   const tq = q.replace(/ /g, ''); let s;
   if (x.n === q) s = 0; else if (x.n.startsWith(q + ' ')) s = 1; else if (x.tight.startsWith(tq)) s = x.tight === tq ? .5 : 2;
   else if (toks.every(t => x.all.includes(' ' + t))) s = 3; else if (toks.every(t => x.all.includes(t))) s = 5; else return null;
-  if (x.kind === 'bls') { if (/ roh$| pasteurisiert$/.test(x.n)) s -= .6; if (/getrocknet|pulver|gesusst|sauglinge|beikost|trockenprodukt/.test(x.n)) s += 1.5 } else s += .6 + x.i / 15000;
+  if (x.kind !== 'off') { if (/ roh$| pasteurisiert$/.test(x.n)) s -= .6; if (/getrocknet|pulver|gesusst|sauglinge|beikost|trockenprodukt/.test(x.n)) s += 1.5; if (x.kind === 'ch') s += .3 } else s += .6 + Math.min(1.6, x.i / 15000);
   return s + x.n.length * .015;
 }
 function find(I, raw) {
@@ -125,16 +135,21 @@ async function results() {
   const mine = recent().filter(e => !q || q.split(' ').every(t => norm(e.name + ' ' + e.brand).includes(t))).slice(0, q ? 5 : 6);
   let more = [];
   if (q.length > 1) {
-    try { if (!index) $('res').innerHTML = '<li><p class="soft" style="padding:10px 0">Lebensmittel werden geladen …</p></li>'; const I = await getIndex(); if (my !== turn) return; const ids = new Set(mine.map(e => e.id)); more = find(I, q).filter(x => !ids.has(x.r[0])) }
+    try { if (!index) $('res').innerHTML = '<li><p class="soft" style="padding:10px 0">Lebensmittel werden geladen …</p></li>'; const I = await getIndex(); if (my !== turn) return; const ids = new Set(mine.map(e => e.id)), pick = L => find(L, q).filter(x => !ids.has(x.r[0]));
+      more = pick(I); draw(mine, more); const W = await getMore(q).catch(() => []); if (my !== turn) return; if (W.length) more = pick([...I, ...W]) }
     catch { if (my === turn) $('res').innerHTML = '<li><p style="padding:10px 0">Die Liste ließ sich nicht laden. Prüfe deine Verbindung.</p></li>'; return }
   }
+  draw(mine, more, true);
+}
+function draw(mine, more, done) {
+  const q = $('q').value.trim();
   hits = [...mine.map(e => ({mine: e})), ...more];
-  $('res').innerHTML = hits.map((h, i) => { const e = h.mine; return `<li><button data-h="${i}"><span>${esc(e ? e.name : h.name || 'Produkt ohne Namen')}<small>${e ? 'Zuletzt ' + (e.g ? fmt(e.g) + (e.ml ? ' ml' : ' g') : 'angelegt') : h.kind === 'bls' ? 'Grundlebensmittel' : esc(h.brand || 'Produkt')}</small></span>${e || h.kind === 'bls' ? `<b class="soft">${fmt(e ? e.v[0] : h.r[2][0], 0)} kcal/100</b>` : ''}</button></li>`}).join('') || (q.length > 1 ? '<li><p style="padding:10px 0">Nichts gefunden. Scanne den Barcode oder leg es selbst an.</p></li>' : '');
+  $('res').innerHTML = hits.map((h, i) => { const e = h.mine; return `<li><button data-h="${i}"><span>${esc(e ? e.name : h.name || 'Produkt ohne Namen')}<small>${e ? 'Zuletzt ' + (e.g ? fmt(e.g) + (e.ml ? ' ml' : ' g') : 'angelegt') : h.kind !== 'off' ? 'Grundlebensmittel' : esc(h.brand || 'Produkt')}</small></span><b class="soft">${fmt(e ? e.v[0] : h.kind === 'off' ? h.r[3] : h.r[2][0], 0)} kcal/100</b></button></li>`}).join('') || (q.length > 1 && !done ? '<li><p class="soft" style="padding:10px 0">Suche weiter …</p></li>' : q.length > 1 ? '<li><p style="padding:10px 0">Nichts gefunden. Scanne den Barcode oder leg es selbst an.</p></li>' : '');
 }
 let wait = 0; $('q').oninput = () => { clearTimeout(wait); wait = setTimeout(results, 160) };
 const typed = () => { const c = $('q').value.replace(/\D/g, ''); if (!scan.valid(c)) return say('Diese Nummer stimmt nicht. Prüfe alle Ziffern unter dem Barcode.'); scan.halt(); lookup(c) };
 $('q').onkeydown = e => { if (e.key === 'Enter' && /^[\d\s]{8,}$/.test($('q').value.trim())) typed() };
-$('res').onclick = e => { const b = e.target.closest('button'); if (!b) return; if ('code' in b.dataset) return typed(); const h = hits[b.dataset.h]; scan.halt(); if (h.mine) { const {t, m, g, ...f} = h.mine; sheet(f, {g}) } else h.kind === 'bls' ? sheet(fromBls(h.r)) : lookup(h.r[0]) };
+$('res').onclick = e => { const b = e.target.closest('button'); if (!b) return; if ('code' in b.dataset) return typed(); const h = hits[b.dataset.h]; scan.halt(); if (h.mine) { const {t, m, g, ...f} = h.mine; sheet(f, {g}) } else h.kind !== 'off' ? sheet(fromBase(h.r, h.kind)) : lookup(h.r[0]) };
 
 // ---- Eintrag ----
 $('m').innerHTML = MEALS.map((m, i) => `<option value="${i}">${m}</option>`).join('');
@@ -151,8 +166,8 @@ function sheet(food, o = {}) {
 function layout() {
   const {food: f, manual, edit} = cur, u = f.ml ? 'ml' : 'g';
   $('dn').textContent = manual ? (f.name ? 'Nährwerte korrigieren' : 'Lebensmittel anlegen') : f.name;
-  $('db').textContent = manual ? (/^\d+$/.test(f.id) ? 'Barcode ' + f.id : '') : f.src === 'bls' ? 'Grundlebensmittel, Durchschnittswerte aus dem BLS' : [f.brand, f.src === 'own' ? 'von dir angelegt' : ''].filter(Boolean).join(', ');
-  $('man').hidden = !manual; $('edit').hidden = manual || f.src === 'bls'; $('gl').textContent = manual ? 'Gegessene Menge in g oder ml' : 'Menge in ' + u; $('save').textContent = edit ? 'Änderung speichern' : 'Eintragen';
+  $('db').textContent = manual ? (/^\d+$/.test(f.id) ? 'Barcode ' + f.id : '') : BASE[f.src] ? BASE[f.src] : [f.brand, f.src === 'own' ? 'von dir angelegt' : ''].filter(Boolean).join(', ');
+  $('man').hidden = !manual; $('edit').hidden = manual || !!BASE[f.src]; $('gl').textContent = manual ? 'Gegessene Menge in g oder ml' : 'Menge in ' + u; $('save').textContent = edit ? 'Änderung speichern' : 'Eintragen';
   const c = new Map(); if (f.serv) c.set(f.serv, 'Portion'); if (f.pack) { c.set(f.pack, 'Ganze Packung'); if (f.pack <= 1200) c.set(f.pack / 2, 'Halbe Packung') }
   for (const x of [50, 100, 150, 200]) if (!c.has(x)) c.set(x, '');
   $('chips').innerHTML = [...c].map(([g, t]) => `<button type="button" data-g="${g}">${t ? t + ', ' : ''}${fmt(g)} ${u}</button>`).join('');
@@ -163,7 +178,7 @@ function preview() {
   const v = values(), g = num($('g').value) || 0;
   $('prev').innerHTML = [[0, 'kcal'], [1, 'Eiweiß'], [4, 'Kohlenh.'], [2, 'Fett']].map(([i, t]) => `<div>${t}<b>${v[i] == null ? '–' : fmt(v[i] * g / 100, i)}</b></div>`).join('');
   const est = (v[1] ?? 0) * 4 + (v[2] ?? 0) * 9 + (v[4] ?? 0) * 4 + (v[6] ?? 0) * 2, full = v[0] != null && v[1] != null && v[2] != null && v[4] != null;
-  $('warn').textContent = cur.food.src === 'bls' ? '' : full && Math.abs(est - v[0]) > Math.max(40, v[0] * .3) ? 'Kalorien und Nährwerte passen nicht zusammen. Bei Alkohol oder Süßungsmitteln ist das normal, sonst bitte mit der Packung vergleichen.' : !cur.manual && !full ? 'Bei diesem Produkt fehlen Angaben. Du kannst sie von der Packung ergänzen.' : '';
+  $('warn').textContent = BASE[cur.food.src] ? '' : full && Math.abs(est - v[0]) > Math.max(40, v[0] * .3) ? 'Kalorien und Nährwerte passen nicht zusammen. Bei Alkohol oder Süßungsmitteln ist das normal, sonst bitte mit der Packung vergleichen.' : !cur.manual && !full ? 'Bei diesem Produkt fehlen Angaben. Du kannst sie von der Packung ergänzen.' : '';
 }
 $('chips').onclick = e => { const b = e.target.closest('button'); if (b) { $('g').value = de(+b.dataset.g); preview() } };
 $('f').oninput = preview; $('cancel').onclick = () => $('dlg').close();
