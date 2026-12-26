@@ -51,9 +51,9 @@ for l in open('off/all.tsv',encoding='utf8',errors='replace'):
     row=[k,name,brand,ml,n(pq) or 0,n(sv) or 0,[n(x) for x in m]]
     if mi: row.append(mi);st['mit mikro']+=1
     if any(x is None for x in (m[1],m[2],m[4])): st['makros lückenhaft']+=1
-    if selten: rare[int(k)%Q][k]=row;continue
+    if selten: rare[int(k)%Q][k]=row[:7]+[0 if u else 1 if NB.search(t) else 2];continue
     sh[int(k)%S][k]=row;st['ok']+=1
-    if name and (home or u>=5): pop.append(((u+.1)*(8 if len(k)<=8 or re.match(r'(4[0-4]\d|9[01]\d|76\d)\d{10}$',k) else 1),k,name,brand,row[6][0]))
+    if u and name and home: pop.append((u*(8 if len(k)<=8 or re.match(r'(4[0-4]\d|9[01]\d|76\d)\d{10}$',k) else 1),k,name,brand,row[6][0]))
 Z=[]
 for k,name,brand,sv,m,t in json.load(open('off/zub.json')):
     k=k.lstrip('0')
@@ -64,13 +64,24 @@ for k,name,brand,sv,m,t in json.load(open('off/zub.json')):
         if gl: Z.append(k)
         continue
     name=name.strip()[:76]+', zubereitet';home='en:germany' in t or 'en:austria' in t or 'en:switzerland' in t
-    rare[int(k)%Q][k]=[k,name,brand.strip()[:40],0,0,n(sv) if 1<=sv<=1000 else 0,[n(x) for x in m]];st['zubereitet']+=1
-    if home: pop.append((1,k,name,brand.strip()[:40],n(m[0])))
+    rare[int(k)%Q][k]=[k,name,brand.strip()[:40],0,0,n(sv) if 1<=sv<=1000 else 0,[n(x) for x in m],0];st['zubereitet']+=1
 json.dump(Z,open('app/data/zub.json','w'),separators=(',',':'))
-for i,d in enumerate(rare): open(f'app/data/r{i}.json','w').write('[\n'+',\n'.join(json.dumps(x,ensure_ascii=False,separators=(',',':')) for x in d.values())+'\n]')
+# Seltene Produkte: e0..e69.csv, Felder mit | getrennt: Barcode, Name, Marke, 1 = ml, Portion, dann die 8 Hauptnährwerte.
+# Eine Seitenversion darf 256 MiB groß sein, darum Platzgrenze: erst gescannte, dann Nachbar-/Urlaubsländer, dann der Rest.
+def g(i,x): return '' if x is None else '%g'%(round(x) if i==0 else round(x,1) if x>=10 else round(x,2))
+E=[[] for _ in range(Q)];room=77_500_000
+for p in range(3):
+    for d in rare:
+        for r in d.values():
+            if r[7]!=p: continue
+            l='|'.join([r[0],r[1].replace('|','/').replace('\n',' ')[:60],r[2].replace('|','/')[:24],str(r[3] or ''),str(r[5] or '')]+[g(i,x) for i,x in enumerate(r[6])])
+            b=len(l.encode())+1
+            if b>room: st['kein Platz']+=1;continue
+            room-=b;E[int(r[0])%Q].append(l);st['selten drin']+=1
+for i,L in enumerate(E): open(f'app/data/e{i}.csv','w').write('\n'.join(L)+'\n')
 for i,d in enumerate(sh): open(f'app/data/q{i}.json','w').write('[\n'+',\n'.join(json.dumps(x,ensure_ascii=False,separators=(',',':')) for x in d.values())+'\n]')
-# Namenssuche: top.json (beliebteste 12.000, sofort geladen) und v0..v99 (alle, nach Wortanfang aufgeteilt).
-# v-Zeile: [ersteVierBuchstaben, [[Barcode, Name, Marke, kcal], ...]] nach Beliebtheit; gleiche Name+Marke nur einmal.
+# Namenssuche: top.json (beliebteste 12.000, sofort geladen) und w0..w55 (alle, nach Wortanfang aufgeteilt).
+# w-Zeile: [ersteVierBuchstaben, [[Barcode, Name, Marke, kcal], ...]] nach Beliebtheit; gleiche Name+Marke nur einmal.
 pop.sort(key=lambda x:-x[0]);seen=set();P=[]
 for u,k,a,b,c in pop:
     q=(norm(a),norm(b))
@@ -83,8 +94,8 @@ for x in P:
 def bucket(t):
     n=0
     for c in t: n=(n*31+ord(c))%1000003
-    return n%100
-B=[[] for _ in range(100)]
+    return n%56
+B=[[] for _ in range(56)]
 for t,x in sorted(W.items()): B[bucket(t)].append([t,x])
-for i,b in enumerate(B): open(f'app/data/v{i}.json','w').write('[\n'+',\n'.join(json.dumps(x,ensure_ascii=False,separators=(',',':')) for x in b)+'\n]')
+for i,b in enumerate(B): open(f'app/data/w{i}.json','w').write('[\n'+',\n'.join(json.dumps(x,ensure_ascii=False,separators=(',',':')) for x in b)+'\n]')
 print(len(P),'im Suchindex',sum(map(len,W.values())),'Verweise');print(dict(st))

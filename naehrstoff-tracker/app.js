@@ -75,16 +75,22 @@ const key = c => c.replace(/^0+/, '');
 const fromRow = r => ({id: r[0], name: r[1] || 'Produkt ohne Namen', brand: r[2], ml: r[3], pack: r[4], serv: r[5], v: [...r[6], ...Array.from({length: 21}, (_, i) => r[7]?.[i + 8] ?? null)], src: 'off'});
 const BASE = {bls: 'Grundlebensmittel, Durchschnittswerte aus dem BLS', ch: 'Grundlebensmittel, Schweizer Nährwertdatenbank'};
 const fromBase = (r, src) => ({id: r[0], name: r[1], brand: '', ml: 0, pack: 0, serv: 0, v: r[2], src});
+async function rare(k) { // Zeile: Barcode|Name|Marke|ml|Portion|8 Hauptnährwerte
+  const p = 'e' + Number(k) % RARE, T = await (cache[p] ??= fetch(`data/${p}.csv`).then(r => { if (!r.ok) throw 0; return r.text() }).catch(e => { delete cache[p]; throw e }));
+  const i = ('\n' + T).indexOf('\n' + k + '|'); if (i < 0) return null;
+  const f = T.slice(i, T.indexOf('\n', i)).split('|');
+  return [f[0], f[1], f[2], +f[3], 0, +f[4], f.slice(5).map(x => x === '' ? null : +x)];
+}
 let job = 0;
 async function lookup(code) {
   const my = ++job, k = key(code);
   if (S.foods[k]) { say(''); return sheet({...S.foods[k], id: k}) }
   say('Produkt wird gesucht …');
   try {
-    // q: häufige und deutschsprachige Produkte, r: seltene aus dem Rest Europas (erst laden, wenn q nichts hat)
+    // q: häufige und deutschsprachige Produkte, e: seltene aus dem Rest Europas (erst laden, wenn q nichts hat)
     const pick = f => load(f).then(L => L.find(r => r[0] === k));
     let r = await pick('q' + Number(k) % SHARDS); if (my !== job) return;
-    if (!r) { say('Suche in den seltenen Produkten …'); r = await pick('r' + Number(k) % RARE); if (my !== job) return }
+    if (!r) { say('Suche in den seltenen Produkten …'); r = await rare(k); if (my !== job) return }
     if (r) { const z = await load('zub').catch(() => []); if (my !== job) return; say(''); const f = fromRow(r); if (z.includes(k)) f.zub = 1; return sheet(f) }
     say('Dieses Produkt fehlt in der Datenbank. Leg es an, dann kennt die App es beim nächsten Mal.');
     sheet({id: k, name: '', brand: '', ml: 0, pack: 0, serv: 0, v: N.map(() => null), src: 'own'}, {manual: true});
@@ -102,13 +108,13 @@ async function getIndex() {
   const [b, c, t] = await Promise.all([load('bls'), load('ch').catch(() => []), load('top').catch(() => [])]);
   return index = [...b.map(r => mk('bls', r, r[1], '', 0)), ...c.map(r => mk('ch', r, r[1], r[3], 0)), ...t.map((r, i) => mk('off', r, r[1], r[2], i))];
 }
-// Seltenere Produkte liegen nach den ersten vier Buchstaben jedes Wortes sortiert in v0..v99 (Zuordnung wie in off.py)
+// Seltenere Produkte liegen nach den ersten vier Buchstaben jedes Wortes sortiert in w0..w55 (Zuordnung wie in off.py)
 const words = {};
 async function getMore(q) {
   const t = q.split(' ').filter(t => t.length > 2).sort((a, b) => b.length - a.length)[0]?.slice(0, 4); if (!t) return [];
   if (words[t]) return words[t];
   let n = 0; for (const c of t) n = (n * 31 + c.charCodeAt(0)) % 1000003;
-  const rows = (await load('v' + n % 100)).find(x => x[0] === t)?.[1] || [], top = new Set(index.map(x => x.r[0]));
+  const rows = (await load('w' + n % 56)).find(x => x[0] === t)?.[1] || [], top = new Set(index.map(x => x.r[0]));
   return words[t] = rows.map((r, i) => mk('off', r, r[1], r[2], 12000 + i)).filter(x => !top.has(x.r[0]));
 }
 function rank(x, q, toks) {
