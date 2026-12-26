@@ -5,7 +5,7 @@ const $ = i => document.getElementById(i), esc = s => String(s ?? '').replace(/[
 const N = [['Kalorien', 'kcal', 2000], ['Eiweiß', 'g', 50], ['Fett', 'g', 70], ['Gesättigt', 'g', 20], ['Kohlenhydrate', 'g', 260], ['Zucker', 'g', 90], ['Ballaststoffe', 'g', 30], ['Salz', 'g', 6],
   ['Vitamin A', 'µg', 800], ['Vitamin D', 'µg', 5], ['Vitamin E', 'mg', 12], ['Vitamin K', 'µg', 75], ['Vitamin C', 'mg', 80], ['Vitamin B1', 'mg', 1.1], ['Vitamin B2', 'mg', 1.4], ['Niacin (B3)', 'mg', 16], ['Pantothensäure (B5)', 'mg', 6], ['Vitamin B6', 'mg', 1.4], ['Biotin (B7)', 'µg', 50], ['Folat (B9)', 'µg', 200], ['Vitamin B12', 'µg', 2.5],
   ['Kalium', 'mg', 2000], ['Calcium', 'mg', 800], ['Magnesium', 'mg', 375], ['Phosphor', 'mg', 700], ['Eisen', 'mg', 14], ['Zink', 'mg', 10], ['Jod', 'µg', 150], ['Omega-3', 'g', null]];
-const MEALS = ['Frühstück', 'Mittagessen', 'Abendessen', 'Snacks'], SHARDS = 100, S = Store.state;
+const MEALS = ['Frühstück', 'Mittagessen', 'Abendessen', 'Snacks'], SHARDS = 100, RARE = 70, S = Store.state;
 const goal = i => S.goals[i] || N[i][2];
 const fmt = (x, i) => x == null ? '–' : x.toLocaleString('de-DE', {maximumFractionDigits: i === 0 || x >= 100 ? 0 : x >= 10 ? 1 : 2});
 const num = s => { const t = String(s).trim().replace(/\s/g, ''); const x = Number(t.includes(',') ? t.replace(/\./g, '').replace(',', '.') : t); return t && Number.isFinite(x) && x >= 0 ? x : null };
@@ -81,8 +81,11 @@ async function lookup(code) {
   if (S.foods[k]) { say(''); return sheet({...S.foods[k], id: k}) }
   say('Produkt wird gesucht …');
   try {
-    const r = (await load('q' + Number(k) % SHARDS)).find(r => r[0] === k); if (my !== job) return;
-    if (r) { say(''); return sheet(fromRow(r)) }
+    // q: häufige und deutschsprachige Produkte, r: seltene aus dem Rest Europas (erst laden, wenn q nichts hat)
+    const pick = f => load(f).then(L => L.find(r => r[0] === k));
+    let r = await pick('q' + Number(k) % SHARDS); if (my !== job) return;
+    if (!r) { say('Suche in den seltenen Produkten …'); r = await pick('r' + Number(k) % RARE); if (my !== job) return }
+    if (r) { const z = await load('zub').catch(() => []); if (my !== job) return; say(''); const f = fromRow(r); if (z.includes(k)) f.zub = 1; return sheet(f) }
     say('Dieses Produkt fehlt in der Datenbank. Leg es an, dann kennt die App es beim nächsten Mal.');
     sheet({id: k, name: '', brand: '', ml: 0, pack: 0, serv: 0, v: N.map(() => null), src: 'own'}, {manual: true});
   } catch { if (my === job) say('Die Produktdaten ließen sich nicht laden. Prüfe deine Verbindung.') }
@@ -99,13 +102,13 @@ async function getIndex() {
   const [b, c, t] = await Promise.all([load('bls'), load('ch').catch(() => []), load('top').catch(() => [])]);
   return index = [...b.map(r => mk('bls', r, r[1], '', 0)), ...c.map(r => mk('ch', r, r[1], r[3], 0)), ...t.map((r, i) => mk('off', r, r[1], r[2], i))];
 }
-// Seltenere Produkte liegen nach den ersten vier Buchstaben jedes Wortes sortiert in w0..w55 (Zuordnung wie in off.py)
+// Seltenere Produkte liegen nach den ersten vier Buchstaben jedes Wortes sortiert in v0..v99 (Zuordnung wie in off.py)
 const words = {};
 async function getMore(q) {
   const t = q.split(' ').filter(t => t.length > 2).sort((a, b) => b.length - a.length)[0]?.slice(0, 4); if (!t) return [];
   if (words[t]) return words[t];
   let n = 0; for (const c of t) n = (n * 31 + c.charCodeAt(0)) % 1000003;
-  const rows = (await load('w' + n % 56)).find(x => x[0] === t)?.[1] || [], top = new Set(index.map(x => x.r[0]));
+  const rows = (await load('v' + n % 100)).find(x => x[0] === t)?.[1] || [], top = new Set(index.map(x => x.r[0]));
   return words[t] = rows.map((r, i) => mk('off', r, r[1], r[2], 12000 + i)).filter(x => !top.has(x.r[0]));
 }
 function rank(x, q, toks) {
@@ -166,7 +169,7 @@ function sheet(food, o = {}) {
 function layout() {
   const {food: f, manual, edit} = cur, u = f.ml ? 'ml' : 'g';
   $('dn').textContent = manual ? (f.name ? 'Nährwerte korrigieren' : 'Lebensmittel anlegen') : f.name;
-  $('db').textContent = manual ? (/^\d+$/.test(f.id) ? 'Barcode ' + f.id : '') : BASE[f.src] ? BASE[f.src] : [f.brand, f.src === 'own' ? 'von dir angelegt' : ''].filter(Boolean).join(', ');
+  $('db').textContent = manual ? (/^\d+$/.test(f.id) ? 'Barcode ' + f.id : '') : BASE[f.src] ? BASE[f.src] : [f.brand, f.src === 'own' ? 'von dir angelegt' : '', f.zub ? 'Werte gelten für das zubereitete Produkt, nicht für das trockene' : ''].filter(Boolean).join(', ');
   $('man').hidden = !manual; $('edit').hidden = manual || !!BASE[f.src]; $('gl').textContent = manual ? 'Gegessene Menge in g oder ml' : 'Menge in ' + u; $('save').textContent = edit ? 'Änderung speichern' : 'Eintragen';
   const c = new Map(); if (f.serv) c.set(f.serv, 'Portion'); if (f.pack) { c.set(f.pack, 'Ganze Packung'); if (f.pack <= 1200) c.set(f.pack / 2, 'Halbe Packung') }
   for (const x of [50, 100, 150, 200]) if (!c.has(x)) c.set(x, '');
@@ -199,7 +202,7 @@ $('f').onsubmit = async e => {
   const {date, edit, manual} = cur, old = edit && S.days[date]?.[edit];
   $('save').disabled = true;
   if (manual) { const {id, ...body} = f; if (!await Store.food(id, body)) { $('save').disabled = false; return warn(S.note) } }
-  const ok = await Store.entry(date, edit || uid(), {id: f.id, name: f.name, brand: f.brand, ml: f.ml, pack: f.pack, serv: f.serv, src: f.src, v: f.v, g, m: +$('m').value, t: old?.t || Date.now()});
+  const ok = await Store.entry(date, edit || uid(), {id: f.id, name: f.name, brand: f.brand, ml: f.ml, pack: f.pack, serv: f.serv, src: f.src, zub: f.zub || 0, v: f.v, g, m: +$('m').value, t: old?.t || Date.now()});
   $('save').disabled = false; if (!ok) return warn(S.note);
   $('dlg').close(); $('q').value = ''; say(edit ? '' : `${f.name} ist eingetragen.`); render();
 };

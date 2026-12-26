@@ -14,18 +14,20 @@ def n(x):
 # Heimat: DE/AT/CH. Nachbarn, Urlaubs- und Importländer reichen schon mit einem Scan, der Rest ab zwei.
 DT=re.compile(r'en:(germany|austria|switzerland)');DC=re.compile(r'(4[0-4]\d|9[01]\d|76\d)\d{10}$')
 NB=re.compile(r'en:(netherlands|belgium|luxembourg|denmark|poland|czech-republic|italy|turkey|greece|croatia|portugal|sweden|hungary|romania|slovenia|slovakia|bulgaria|united-kingdom)')
+EU=re.compile(r'en:(france|spain|italy|united-kingdom|ireland|belgium|netherlands|luxembourg|sweden|norway|denmark|finland|iceland|poland|portugal|romania|czech-republic|slovakia|slovenia|hungary|bulgaria|greece|croatia|serbia|bosnia|montenegro|albania|macedonia|turkey|lithuania|latvia|estonia|malta|cyprus|ukraine|russia|liechtenstein|european-union|world|thailand|egypt|tunisia|morocco|united-arab)')
 def norm(s): return re.sub(r'[^a-z0-9]+',' ',''.join(c for c in unicodedata.normalize('NFD',s.lower()) if not unicodedata.combining(c)).replace('ß','ss')).strip()
 def ok(c):
     return len(c)>=7 and sum(int(d)*(3 if i%2 else 1) for i,d in enumerate(reversed(c)))%10==0
 NRV=[800,5,12,75,80,1.1,1.4,16,6,1.4,50,200,2.5,2000,800,375,700,14,10,150,1]
-S=100;sh=[{} for _ in range(S)];st=collections.Counter();pop=[]
+S=100;Q=70;rare=[{} for _ in range(Q)];sh=[{} for _ in range(S)];st=collections.Counter();pop=[]
 for l in open('off/all.tsv',encoding='utf8',errors='replace'):
     st['zeilen']+=1;r=l.rstrip('\n').split('\t')
     if len(r)!=len(h): st['spalten']+=1;continue
     k=r[I['code']].lstrip('0')
     if not k.isdigit() or len(k)>14 or not ok(k): st['code']+=1;continue
     t=r[I['countries_tags']];home=bool(DT.search(t) or DC.match(k));u=f(r,'unique_scans_n') or 0
-    if not home and not(u>=2 or u>=1 and NB.search(t)): st['fremd selten']+=1;continue
+    selten=not home and not(u>=2 or u>=1 and NB.search(t))
+    if selten and not(EU.search(t) or u): st['weggelassen (Übersee, nie gescannt)']+=1;continue
     m=[f(r,c) for c in MAC]
     if m[0] is None:
         j=f(r,'energy-kj_100g') or f(r,'energy_100g')
@@ -44,15 +46,31 @@ for l in open('off/all.tsv',encoding='utf8',errors='replace'):
         if x is None and c=='vitamin-b9_100g': x=f(r,'folates_100g')
         if x is not None and NRV[i]*.0005<x*fa<=mx: mi[i+8]=n(x*fa)
     if not home and any(x is None for x in (m[1],m[2],m[4])): st['fremd lückenhaft']+=1;continue
-    st['heimat' if home else 'fremd']+=1
+    if selten and 4*m[1]+9*m[2]+4*m[4]>1.25*m[0]+30: st['selten widersprüchlich']+=1;continue
+    st['heimat' if home else 'selten' if selten else 'fremd']+=1
     row=[k,name,brand,ml,n(pq) or 0,n(sv) or 0,[n(x) for x in m]]
     if mi: row.append(mi);st['mit mikro']+=1
     if any(x is None for x in (m[1],m[2],m[4])): st['makros lückenhaft']+=1
+    if selten: rare[int(k)%Q][k]=row;continue
     sh[int(k)%S][k]=row;st['ok']+=1
-    if u and name and home: pop.append((u*(8 if len(k)<=8 or re.match(r'(4[0-4]\d|9[01]\d|76\d)\d{10}$',k) else 1),k,name,brand,row[6][0]))
+    if name and (home or u>=5): pop.append(((u+.1)*(8 if len(k)<=8 or re.match(r'(4[0-4]\d|9[01]\d|76\d)\d{10}$',k) else 1),k,name,brand,row[6][0]))
+Z=[]
+for k,name,brand,sv,m,t in json.load(open('off/zub.json')):
+    k=k.lstrip('0')
+    if not k.isdigit() or not ok(k): continue
+    alt=sh[int(k)%S].get(k) or rare[int(k)%Q].get(k)
+    if alt: # der CSV-Export schreibt Werte der zubereiteten Form ohne Kennzeichnung in dieselben Spalten
+        gl=abs(alt[6][0]-m[0])<=1; st['schon da, gleich' if gl else 'schon da, anders']+=1
+        if gl: Z.append(k)
+        continue
+    name=name.strip()[:76]+', zubereitet';home='en:germany' in t or 'en:austria' in t or 'en:switzerland' in t
+    rare[int(k)%Q][k]=[k,name,brand.strip()[:40],0,0,n(sv) if 1<=sv<=1000 else 0,[n(x) for x in m]];st['zubereitet']+=1
+    if home: pop.append((1,k,name,brand.strip()[:40],n(m[0])))
+json.dump(Z,open('app/data/zub.json','w'),separators=(',',':'))
+for i,d in enumerate(rare): open(f'app/data/r{i}.json','w').write('[\n'+',\n'.join(json.dumps(x,ensure_ascii=False,separators=(',',':')) for x in d.values())+'\n]')
 for i,d in enumerate(sh): open(f'app/data/q{i}.json','w').write('[\n'+',\n'.join(json.dumps(x,ensure_ascii=False,separators=(',',':')) for x in d.values())+'\n]')
-# Namenssuche: top.json (beliebteste 12.000, sofort geladen) und w0..w55 (alle, nach Wortanfang aufgeteilt).
-# w-Zeile: [ersteVierBuchstaben, [[Barcode, Name, Marke, kcal], ...]] nach Beliebtheit; gleiche Name+Marke nur einmal.
+# Namenssuche: top.json (beliebteste 12.000, sofort geladen) und v0..v99 (alle, nach Wortanfang aufgeteilt).
+# v-Zeile: [ersteVierBuchstaben, [[Barcode, Name, Marke, kcal], ...]] nach Beliebtheit; gleiche Name+Marke nur einmal.
 pop.sort(key=lambda x:-x[0]);seen=set();P=[]
 for u,k,a,b,c in pop:
     q=(norm(a),norm(b))
@@ -65,8 +83,8 @@ for x in P:
 def bucket(t):
     n=0
     for c in t: n=(n*31+ord(c))%1000003
-    return n%56
-B=[[] for _ in range(56)]
+    return n%100
+B=[[] for _ in range(100)]
 for t,x in sorted(W.items()): B[bucket(t)].append([t,x])
-for i,b in enumerate(B): open(f'app/data/w{i}.json','w').write('[\n'+',\n'.join(json.dumps(x,ensure_ascii=False,separators=(',',':')) for x in b)+'\n]')
+for i,b in enumerate(B): open(f'app/data/v{i}.json','w').write('[\n'+',\n'.join(json.dumps(x,ensure_ascii=False,separators=(',',':')) for x in b)+'\n]')
 print(len(P),'im Suchindex',sum(map(len,W.values())),'Verweise');print(dict(st))
